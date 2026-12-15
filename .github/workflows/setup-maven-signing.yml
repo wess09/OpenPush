@@ -1,0 +1,255 @@
+name: One-time Maven signing key setup
+run-name: Set up the OpenPush Maven signing key
+
+on:
+  workflow_dispatch:
+    inputs:
+      configure:
+        description: Configure the Maven staging signing key now
+        required: true
+        type: boolean
+        default: false
+      confirmation:
+        description: Enter CONFIGURE OPENPUSH MAVEN SIGNING
+        required: true
+        type: string
+        default: ''
+
+permissions:
+  actions: read
+concurrency:
+  group: openpush-signing-setup
+  cancel-in-progress: false
+
+jobs:
+  setup:
+    if: >-
+      github.repository == 'wess09/OpenPush' &&
+      github.ref == 'refs/heads/main' &&
+      !github.event.repository.private &&
+      github.event_name == 'workflow_dispatch' &&
+      github.actor == 'wess09' &&
+      github.triggering_actor == 'wess09' &&
+      inputs.configure &&
+      inputs.confirmation == 'CONFIGURE OPENPUSH MAVEN SIGNING'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: maven-stage
+    steps:
+      - name: Verify exact dispatch confirmation and origin
+        shell: bash
+        env:
+          OPENPUSH_SETUP_CONFIRM: ${{ inputs.confirmation }}
+        run: |
+          shopt -u nocasematch
+          [[ "$OPENPUSH_SETUP_CONFIRM" == 'CONFIGURE OPENPUSH MAVEN SIGNING' ]]
+          [[ "$GITHUB_REPOSITORY" == 'wess09/OpenPush' && "$GITHUB_REF" == 'refs/heads/main' ]]
+          [[ "$GITHUB_ACTOR" == 'wess09' && "$GITHUB_TRIGGERING_ACTOR" == 'wess09' ]]
+
+      - name: Install Ubuntu's libsodium bindings
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy --no-install-recommends python3-nacl
+
+      - name: Provision the release signing key
+        env:
+          OPENPUSH_SIGNING_SETUP_TOKEN: ${{ secrets.OPENPUSH_SIGNING_SETUP_TOKEN }}
+          OPENPUSH_POLICY_READ_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set +x
+          umask 077
+          /usr/bin/python3 - <<'PY'
+          import base64
+          import json
+          import os
+          from pathlib import Path
+          import secrets
+          import subprocess
+          import tempfile
+          import time
+          import urllib.error
+          import urllib.request
+
+          from nacl.public import PublicKey, SealedBox
+
+
+          ENV = "/repos/wess09/OpenPush/environments/maven-stage"
+          VARIABLE = "MAVEN_GPG_KEY_FINGERPRINT"
+          SECRET_NAMES = ("MAVEN_GPG_KEY", "MAVEN_GPG_PASSPHRASE")
+          KEYSERVER = "hkps://keyserver.ubuntu.com"
+          IDENTITY = "OpenPush Releases <wess09@users.noreply.github.com>"
+
+
+          class SetupError(Exception):
+              pass
+
+
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl):
+                  return None
+
+
+          def api(token, method, path, payload=None, allowed=(200,)):
+              body = None if payload is None else json.dumps(payload).encode("utf-8")
+              headers = {
+                  "Accept": "application/vnd.github+json",
+                  "Content-Type": "application/json",
+                  "X-GitHub-Api-Version": "2026-03-10",
+                  "User-Agent": "OpenPush-Maven-Signing-Setup",
+              }
+              if token:
+                  headers["Authorization"] = "Bearer " + token
+              req = urllib.request.Request("https://api.github.com" + path, data=body, method=method, headers=headers)
+              try:
+                  with urllib.request.build_opener(NoRedirect).open(req, timeout=20) as response:
+                      status = response.status
+                      data = response.read(65536)
+              except urllib.error.HTTPError as error:
+                  status, data = error.code, b""
+              if status not in allowed:
+                  raise SetupError(f"GitHub {method} {path}: HTTP {status}. Inspect setup metadata before retrying.")
+              return status, json.loads(data) if data else None
+
+
+          def preflight(token, policy_token):
+              # The standard ephemeral Actions token has actions:read; no extra PAT scope.
+              _, state = api(policy_token, "GET", ENV)
+              policy = state.get("deployment_branch_policy") or {}
+              if policy.get("custom_branch_policies") is not True or policy.get("protected_branches") is not False:
+                  raise SetupError("maven-stage must have a selected, main-only deployment branch policy.")
+              _, selected = api(policy_token, "GET", f"{ENV}/deployment-branch-policies?per_page=100")
+              rules = selected.get("branch_policies", [])
+              if (selected.get("total_count") != 1 or len(rules) != 1
+                      or rules[0].get("name") != "main" or rules[0].get("type") != "branch"):
+                  raise SetupError("maven-stage must allow only the main branch, with no tag rules.")
+              paths = [f"{ENV}/secrets/{name}" for name in SECRET_NAMES] + [f"{ENV}/variables/{VARIABLE}"]
+              for path in paths:
+                  if api(token, "GET", path, allowed=(200, 404))[0] != 404:
+                      raise SetupError("Signing configuration already exists; nothing was replaced.")
+              _, public_key = api(token, "GET", ENV + "/secrets/public-key")
+              return public_key
+
+
+          def gpg(home, *args, stdin=None, timeout=30):
+              # Do not give GnuPG, gpg-agent or dirmngr the setup PAT or inherited CI tokens.
+              process = subprocess.run(
+                  ["/usr/bin/gpg", "--no-options", "--batch", "--no-tty", "--homedir", str(home), *args],
+                  input=stdin, capture_output=True, check=False, timeout=timeout,
+                  env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "GNUPGHOME": str(home)},
+              )
+              if process.returncode != 0:
+                  raise SetupError("GnuPG operation failed. No signing material was printed.")
+              return process.stdout
+
+
+          def fingerprint(home):
+              listing = gpg(home, "--with-colons", "--fingerprint", "--list-keys").decode("utf-8").splitlines()
+              rows = [row.split(":")[9] for row in listing if row.startswith("fpr:")]
+              if len(rows) != 1 or len(rows[0]) != 40 or any(c not in "0123456789ABCDEF" for c in rows[0]):
+                  raise SetupError("Expected one RSA primary key and no subkeys.")
+              return rows[0]
+
+
+          def validate_signature(home, expected, data, signature):
+              received = gpg(home, "--status-fd", "1", "--no-auto-key-retrieve", "--trust-model", "always",
+                             "--verify", str(signature), str(data))
+              valid = [row.split()[2].decode("ascii") for row in received.splitlines()
+                       if row.startswith(b"[GNUPG:] VALIDSIG ")]
+              if valid != [expected]:
+                  raise SetupError("The smoke signature did not verify against the expected fingerprint.")
+
+
+          def seal(value, public_key):
+              recipient = PublicKey(base64.b64decode(public_key["key"], validate=True))
+              return {
+                  "encrypted_value": base64.b64encode(SealedBox(recipient).encrypt(value)).decode("ascii"),
+                  "key_id": public_key["key_id"],
+              }
+
+
+          def setup(token, policy_token):
+              preflight(token, policy_token)
+              os.umask(0o077)
+              passphrase = secrets.token_urlsafe(48).encode("ascii")
+              with tempfile.TemporaryDirectory(prefix="openpush-signing-", dir=os.environ["RUNNER_TEMP"]) as raw:
+                  temp = Path(raw)
+                  signing, clean = temp / "sign", temp / "verify"
+                  signing.mkdir(mode=0o700)
+                  clean.mkdir(mode=0o700)
+                  data, signature = temp / "challenge", temp / "challenge.asc"
+                  data.write_bytes(secrets.token_bytes(64))
+                  pin = ("--pinentry-mode", "loopback", "--passphrase-fd", "0")
+                  try:
+                      gpg(signing, *pin, "--quick-generate-key", IDENTITY, "rsa3072", "sign", "1y",
+                          stdin=passphrase + b"\n", timeout=60)
+                      expected = fingerprint(signing)
+                      gpg(signing, *pin, "--local-user", expected + "!", "--armor", "--output", str(signature),
+                          "--detach-sign", str(data), stdin=passphrase + b"\n")
+                      public = gpg(signing, "--armor", "--export", expected)
+                      gpg(clean, "--import", stdin=public)
+                      validate_signature(clean, expected, data, signature)
+
+                      # Only the OpenPGP public key is published. Read it back in a fresh keyring.
+                      gpg(signing, "--keyserver", KEYSERVER, "--send-keys", expected, timeout=40)
+                      remote = temp / "remote"
+                      remote.mkdir(mode=0o700)
+                      for wait in (0, 5, 15):
+                          time.sleep(wait)
+                          try:
+                              gpg(remote, "--keyserver", KEYSERVER, "--recv-keys", expected, timeout=20)
+                              break
+                          except (SetupError, subprocess.TimeoutExpired):
+                              continue
+                      else:
+                          raise SetupError("Public key is not retrievable yet. No GitHub credential was written.")
+                      if fingerprint(remote) != expected:
+                          raise SetupError("The retrieved public fingerprint did not match.")
+                      validate_signature(remote, expected, data, signature)
+
+                      exported = gpg(signing, *pin, "--armor", "--export-secret-keys", expected,
+                                     stdin=passphrase + b"\n")
+                      if not exported.startswith(b"-----BEGIN PGP PRIVATE KEY BLOCK-----"):
+                          raise SetupError("Cannot export the password-protected signing key.")
+
+                      # GitHub PUT is upsert, not compare-and-swap. Run alone; do not edit this
+                      # environment in parallel. Test again before each write; require 201, not 204.
+                      target = preflight(token, policy_token)
+                      for name, value in (("MAVEN_GPG_PASSPHRASE", passphrase), ("MAVEN_GPG_KEY", exported)):
+                          endpoint = f"{ENV}/secrets/{name}"
+                          if api(token, "GET", endpoint, allowed=(200, 404))[0] != 404:
+                              raise SetupError("Concurrent signing setup detected. Inspect maven-stage before retrying.")
+                          api(token, "PUT", endpoint, seal(value, target), allowed=(201,))
+                      api(token, "POST", f"{ENV}/variables", {"name": VARIABLE, "value": expected}, allowed=(201,))
+                      for name in SECRET_NAMES:
+                          api(token, "GET", f"{ENV}/secrets/{name}")
+                      _, persisted = api(token, "GET", f"{ENV}/variables/{VARIABLE}")
+                      if persisted.get("value") != expected:
+                          raise SetupError("Cannot confirm the stored public fingerprint.")
+                      print("Signing key configured and verified:", expected)
+                      print("Revoke the temporary setup PAT and remove this one-time workflow.")
+                  finally:
+                      for home in temp.iterdir():
+                          if home.is_dir():
+                              try:
+                                  subprocess.run(["/usr/bin/gpgconf", "--homedir", str(home), "--kill", "all"],
+                                                 capture_output=True, check=False, timeout=5,
+                                                 env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "GNUPGHOME": str(home)})
+                              except (OSError, subprocess.TimeoutExpired):
+                                  pass  # The temporary home is still removed; the runner is disposable.
+
+
+          if __name__ == "__main__":
+              try:
+                  token = os.environ.pop("OPENPUSH_SIGNING_SETUP_TOKEN", "")
+                  if not token.startswith("github_pat_"):
+                      raise SetupError("Supply a short-lived fine-grained GitHub PAT as the environment setup secret.")
+                  policy_token = os.environ.pop("OPENPUSH_POLICY_READ_TOKEN", "")
+                  if not policy_token:
+                      raise SetupError("The workflow Actions metadata token is missing.")
+                  setup(token, policy_token)
+              except SetupError as error:
+                  raise SystemExit(str(error)) from None
+              except Exception:
+                  raise SystemExit("Signing setup could not complete. Check maven-stage for partial entries before retrying.") from None
+          PY
