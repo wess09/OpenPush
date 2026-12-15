@@ -6,6 +6,14 @@ Send notifications from Python or the command line. OpenPush uses the same inter
 
 [Quick start](#quick-start) · [Channels](#channels) · [Development](#development-and-publishing)
 
+## Demo
+
+<p align="center">
+  <img src="media/demo-en.gif" width="768" alt="OpenPush demo: Kitestring review notification">
+</p>
+
+Kitestring integration concept: a coding agent submits a page for review and OpenPush sends the screenshot to your phone. [Watch with sound (MP4)](https://github.com/user-attachments/assets/ffe6dde8-d32e-4d9d-ab71-81cdff552594)
+
 ## Quick start
 
 From the repository directory:

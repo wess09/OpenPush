@@ -8,6 +8,14 @@ OpenPush 是一个多渠道通知库。用统一的 Python API 或命令行，�
 
 [快速上手](#快速上手) · [渠道一览](#渠道一览) · [开发与发布](#开发与发布)
 
+## 演示
+
+<p align="center">
+  <img src="media/demo-zh-CN.gif" width="768" alt="OpenPush 演示：手机收到 Kitestring 的待验收通知">
+</p>
+
+Kitestring 联动演示：Coding Agent 提交页面验收后，OpenPush 把截图推送到手机。[观看有声版（MP4）](https://github.com/user-attachments/assets/2e3e0b57-ec8e-4666-9463-1681134c630d)
+
 ## 快速上手
 
 在仓库目录安装：
