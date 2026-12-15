@@ -12,6 +12,10 @@ on:
         description: "Publish the tested packages and tag Go (off = artifacts only)"
         type: boolean
         default: false
+      skip_npm:
+        description: "Publish PyPI, Maven Central, and Go without npm"
+        type: boolean
+        default: false
       confirm:
         description: "For production, enter release followed by the exact version (e.g. release 0.1.0)"
         type: string
@@ -26,7 +30,7 @@ concurrency:
 
 env:
   RELEASE_VERSION: ${{ inputs.version }}
-  NPM_NAME: ${{ vars.OPENPUSH_NPM_PACKAGE || '@wess09/openpush' }}
+  NPM_NAME: ${{ (inputs.skip_npm && '@wess09/openpush') || vars.OPENPUSH_NPM_PACKAGE || '@wess09/openpush' }}
 
 jobs:
   build:
@@ -73,7 +77,7 @@ jobs:
         shell: bash
         env:
           SDK: ${{ matrix.sdk }}
-          MODE: ${{ inputs.publish && 'publish' || 'dry-run' }}
+          MODE: ${{ inputs.publish && (!inputs.skip_npm || matrix.sdk != 'npm') && 'publish' || 'dry-run' }}
         run: bash scripts/build-release.sh "$SDK" "$RUNNER_TEMP/release" "$GITHUB_SHA" "$RELEASE_VERSION" "$NPM_NAME" "$MODE"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -102,12 +106,15 @@ jobs:
           RELEASE_CONFIRM: ${{ inputs.confirm }}
           NPM_APPROVED_NAME: ${{ vars.OPENPUSH_NPM_PACKAGE }}
           NPM_PUBLISH_AUTH: ${{ vars.OPENPUSH_NPM_AUTH }}
+          SKIP_NPM: ${{ inputs.skip_npm }}
           CENTRAL_READY: ${{ vars.OPENPUSH_MAVEN_READY }}
         shell: bash
         run: |
           [[ "$GITHUB_REPOSITORY" == 'wess09/OpenPush' && "$GITHUB_REF" == 'refs/heads/main' ]]
           [[ "$CENTRAL_READY" == 'true' ]] || { echo 'Maven Central is not configured.'; exit 1; }
-          python scripts/release.py gate --version "$RELEASE_VERSION" --main-sha "$GITHUB_SHA" --npm-package "$NPM_NAME"
+          gate_args=(--version "$RELEASE_VERSION" --main-sha "$GITHUB_SHA" --npm-package "$NPM_NAME")
+          if [[ "$SKIP_NPM" == 'true' ]]; then gate_args+=(--skip-npm); fi
+          python scripts/release.py gate "${gate_args[@]}"
           test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = 'false'
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
           # git ls-remote --exit-code returns 2 if the tag does not exist, or another failure if unknown.
@@ -117,7 +124,7 @@ jobs:
           printf 'npm-auth=%s\n' "$NPM_PUBLISH_AUTH" >> "$GITHUB_OUTPUT"
 
   check-npm-auth:
-    if: github.repository == 'wess09/OpenPush' && github.ref == 'refs/heads/main' && !github.event.repository.private && inputs.publish
+    if: github.repository == 'wess09/OpenPush' && github.ref == 'refs/heads/main' && !github.event.repository.private && inputs.publish && !inputs.skip_npm
     needs: gate
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -144,8 +151,13 @@ jobs:
         run: echo 'OIDC trust is only verified by the registry at publish time (npm whoami is not an OIDC test).'
 
   stage-central:
-    if: github.repository == 'wess09/OpenPush' && github.ref == 'refs/heads/main' && !github.event.repository.private && inputs.publish
-    needs: check-npm-auth
+    if: >-
+      always() && !cancelled() &&
+      github.repository == 'wess09/OpenPush' && github.ref == 'refs/heads/main' && !github.event.repository.private && inputs.publish &&
+      needs.gate.result == 'success' &&
+      ((inputs.skip_npm && needs.check-npm-auth.result == 'skipped') ||
+       (!inputs.skip_npm && needs.check-npm-auth.result == 'success'))
+    needs: [gate, check-npm-auth]
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     environment: maven-stage
@@ -176,7 +188,7 @@ jobs:
         run: bash scripts/release-central.sh stage "$RELEASE_VERSION" "$GITHUB_SHA" "$NPM_NAME" tested
 
   publish-npm:
-    if: github.repository == 'wess09/OpenPush' && github.ref == 'refs/heads/main' && !github.event.repository.private && inputs.publish
+    if: github.repository == 'wess09/OpenPush' && github.ref == 'refs/heads/main' && !github.event.repository.private && inputs.publish && !inputs.skip_npm
     needs: [gate, stage-central]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -211,7 +223,12 @@ jobs:
           npm publish tested/*.tgz --ignore-scripts --access public --provenance
 
   publish-pypi:
-    if: github.repository == 'wess09/OpenPush' && github.ref == 'refs/heads/main' && !github.event.repository.private && inputs.publish
+    if: >-
+      always() && !cancelled() &&
+      github.repository == 'wess09/OpenPush' && github.ref == 'refs/heads/main' && !github.event.repository.private && inputs.publish &&
+      needs.gate.result == 'success' && needs.stage-central.result == 'success' &&
+      ((inputs.skip_npm && needs.publish-npm.result == 'skipped') ||
+       (!inputs.skip_npm && needs.publish-npm.result == 'success'))
     needs: [gate, stage-central, publish-npm]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -237,7 +254,10 @@ jobs:
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
 
   publish-central:
-    if: github.repository == 'wess09/OpenPush' && github.ref == 'refs/heads/main' && !github.event.repository.private && inputs.publish
+    if: >-
+      always() && !cancelled() &&
+      github.repository == 'wess09/OpenPush' && github.ref == 'refs/heads/main' && !github.event.repository.private && inputs.publish &&
+      needs.stage-central.result == 'success' && needs.publish-pypi.result == 'success'
     needs: [stage-central, publish-pypi]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -254,7 +274,10 @@ jobs:
         run: bash scripts/release-central.sh publish "$DEPLOYMENT_ID"
 
   tag-go:
-    if: github.repository == 'wess09/OpenPush' && github.ref == 'refs/heads/main' && !github.event.repository.private && inputs.publish
+    if: >-
+      always() && !cancelled() &&
+      github.repository == 'wess09/OpenPush' && github.ref == 'refs/heads/main' && !github.event.repository.private && inputs.publish &&
+      needs.publish-central.result == 'success'
     needs: publish-central
     runs-on: ubuntu-24.04
     timeout-minutes: 5

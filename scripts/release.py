@@ -41,6 +41,7 @@ def args():
     p.add_argument("--main-sha", default="")
     p.add_argument("--timestamp", default="")
     p.add_argument("--publish", action="store_true")
+    p.add_argument("--skip-npm", action="store_true", help="Skip npm only in the coordinated release gate.")
     inputs = p.parse_args()
     require(re.fullmatch(VERSION, inputs.version), "Expected stable version MAJOR.MINOR.PATCH.")
     require(inputs.version.split(".")[0] in {"0", "1"}, "Go module path must change before releasing v2 or later.")
@@ -211,20 +212,21 @@ def gate(a):
     require(os.environ.get("PUBLIC_REPO") == "true", "Repository is not public; public Go release is blocked.")
     require(os.environ.get("RELEASE_READY") == "true", "Maintainer has not enabled coordinated releases.")
     require(os.environ.get("RELEASE_CONFIRM") == f"release {a.version}", "Missing exact release confirmation.")
-    require(os.environ.get("NPM_APPROVED_NAME") == a.npm_package, "npm namespace has not been approved.")
-    npm_name = urllib.parse.quote(a.npm_package, safe="@")
-    doc = get_json(f"https://registry.npmjs.org/{npm_name}", allow404=True)
-    auth = os.environ.get("NPM_PUBLISH_AUTH")
-    if doc is None:
-        require(auth == "bootstrap", "npm project absent: configure an owner-approved first-release credential.")
-    else:
-        require(auth == "oidc", "Existing packages must use the configured trusted publisher.")
-        require(a.version not in doc.get("versions", {}), "npm version already exists.")
-        current = doc.get("versions", {}).get(doc.get("dist-tags", {}).get("latest"), {})
-        repository = current.get("repository") or {}
-        url = repository if isinstance(repository, str) else repository.get("url", "")
-        require(url.removeprefix("git+").removesuffix(".git") == REPOSITORY,
-                "Existing npm package belongs to a different repository.")
+    if not a.skip_npm:
+        require(os.environ.get("NPM_APPROVED_NAME") == a.npm_package, "npm namespace has not been approved.")
+        npm_name = urllib.parse.quote(a.npm_package, safe="@")
+        doc = get_json(f"https://registry.npmjs.org/{npm_name}", allow404=True)
+        auth = os.environ.get("NPM_PUBLISH_AUTH")
+        if doc is None:
+            require(auth == "bootstrap", "npm project absent: configure an owner-approved first-release credential.")
+        else:
+            require(auth == "oidc", "Existing packages must use the configured trusted publisher.")
+            require(a.version not in doc.get("versions", {}), "npm version already exists.")
+            current = doc.get("versions", {}).get(doc.get("dist-tags", {}).get("latest"), {})
+            repository = current.get("repository") or {}
+            url = repository if isinstance(repository, str) else repository.get("url", "")
+            require(url.removeprefix("git+").removesuffix(".git") == REPOSITORY,
+                    "Existing npm package belongs to a different repository.")
     py = get_json(f"https://pypi.org/pypi/openpush/{a.version}/json", allow404=True)
     require(py is None, "PyPI version already exists.")
     # The branch, Maven Portal and tag guards are enforced by the trusted workflow itself.
