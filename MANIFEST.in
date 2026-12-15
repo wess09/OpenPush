@@ -1,0 +1,2 @@
+include openpush.example.toml
+include README.zh-CN.md

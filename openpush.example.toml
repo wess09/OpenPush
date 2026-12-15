@@ -1,0 +1,17 @@
+[profiles.tg]
+provider = "telegram"
+token = "env:TELEGRAM_BOT_TOKEN"
+chat_id = "env:TELEGRAM_CHAT_ID"
+
+[profiles.qq]
+provider = "qqbot"
+app_id = "env:QQ_BOT_APP_ID"
+app_secret = "env:QQ_BOT_APP_SECRET"
+target = "env:QQ_BOT_OPEN_ID"
+target_type = "user"
+# Enable only after confirming the bot has proactive messaging permission.
+allow_proactive = false
+
+[profiles.discord]
+provider = "discord"
+webhook = "env:DISCORD_WEBHOOK_URL"
