@@ -23,8 +23,9 @@ BASELINE = frozenset({
     "ntfy", "pushdeer", "pushplus", "qmsg", "serverchan", "serverchanturbo",
     "smtp", "telegram", "wechatworkapp", "wechatworkbot", "wpush",
 })
-_BUILTINS = BASELINE | {"qqbot"}
-_ALIASES = {"feishu": "lark", "qq": "qqbot", "qq_official": "qqbot"}
+_BUILTINS = (BASELINE - {"gocqhttp"}) | {"qqbot", "onebotv11"}
+_ALIASES = {"feishu": "lark", "qq": "qqbot", "qq_official": "qqbot",
+            "gocqhttp": "onebotv11", "onebot-v11": "onebotv11", "onebot_v11": "onebotv11"}
 
 
 class PushError(Exception):
@@ -79,11 +80,11 @@ def providers():
     media = {name: "text_and_images" for name in set(RICH_PROVIDERS) | {"smtp", "telegram"}}
     from .extras import CONDITIONAL_RICH
     media.update({name: "conditional_rich" for name in CONDITIONAL_RICH})
-    media["qqbot"] = "text_and_images"
+    media["qqbot"] = media["onebotv11"] = "text_and_images"
     return MappingProxyType({name: media.get(name, "text") for name in sorted(_BUILTINS)})
 
 
-BASE64_PROVIDERS = frozenset({"telegram", "discord", "gocqhttp", "smtp", "qqbot"})
+BASE64_PROVIDERS = frozenset({"telegram", "discord", "onebotv11", "smtp", "qqbot"})
 
 
 def _short_failure(provider, status=None):
@@ -114,7 +115,7 @@ def _accepted(provider, response):
         "wechatworkbot": ("errcode", {0}), "lark": ("code", {0}),
         "pushplus": ("code", {200}), "serverchan": ("code", {0}),
         "serverchanturbo": ("code", {0}), "pushdeer": ("code", {0}),
-        "bark": ("code", {200}), "gocqhttp": ("retcode", {0})}
+        "bark": ("code", {200})}
     if provider in success_codes:
         key, valid = success_codes[provider]
         if key in data and str(data[key]) not in {str(code) for code in valid}:
@@ -242,6 +243,15 @@ class OpenPush:
                     self._qq_clients[key] = QQBot(app_id, app_secret, allow_proactive=proactive,
                                                   session=session, timeout=self.timeout)
                 self._qq_clients[key].send(target, message.combined, images=message.images, **local_options)
+            elif provider == "onebotv11":
+                from .onebot_v11 import OneBotV11
+                endpoint = local_options.pop("endpoint")
+                token = local_options.pop("token", None)
+                access_token = local_options.pop("access_token", None)
+                if token and access_token and token != access_token:
+                    raise PushError("onebotv11: token and access_token disagree")
+                OneBotV11(endpoint, access_token=access_token or token, session=session,
+                           timeout=self.timeout).send(message.combined, images=message.images, **local_options)
             elif provider == "smtp":
                 _smtp(local_options, message, self.timeout)
             elif provider == "wechatworkbot" and not message.images and not local_options.get("markdown"):
@@ -268,7 +278,7 @@ class OpenPush:
             raise
         except KeyError as exc:
             setting = exc.args[0] if exc.args and exc.args[0] in {
-                "app_id", "app_secret", "target", "token", "host", "user", "password",
+                "app_id", "app_secret", "target", "token", "host", "user", "password", "endpoint",
             } else "required configuration"
             raise PushError(f"{provider}: missing {setting}") from None
         except Exception:
@@ -289,8 +299,6 @@ class OpenPush:
 
         # Override the individual provider, not global library state. Never retry with verify=False.
         notifier.request = request
-        if provider == "gocqhttp" and "access_token" in opts:
-            opts.setdefault("token", opts.pop("access_token"))
         if provider == "custom":
             if str(opts.get("method", "post")).lower() == "post":
                 opts.setdefault("datatype", "json")

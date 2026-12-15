@@ -85,7 +85,7 @@ OpenPush 兼容 OnePush 1.11.0 的 18 个渠道，另加 QQ 官机。可以复�
 
 | 能力 | 渠道 |
 | --- | --- |
-| 文字与图片同发 | QQ 官机、Telegram、Discord、OneBot／go-cqhttp、飞书、钉钉、Bark、ntfy、Gotify、PushDeer、Server 酱、Server 酱 Turbo、SMTP |
+| 文字与图片同发 | QQ 官机、Telegram、Discord、OneBotV11、飞书、钉钉、Bark、ntfy、Gotify、PushDeer、Server 酱、Server 酱 Turbo、SMTP |
 | 有条件支持图文 | PushPlus（微信）、WPUSH（微信或邮件）、企业微信群（单图卡片，需跳转链接）、企业微信应用（图文文章，需封面素材 ID） |
 | 统一接口仅发文字 | Qmsg、通用 Custom Webhook |
 

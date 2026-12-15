@@ -10,7 +10,7 @@ readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE"]
-dependencies = ["requests>=2.32,<3", "onepush==1.11.0"]
+dependencies = ["requests>=2.32,<3", "onepush==1.11.0", "websocket-client>=1.8,<2"]
 
 [project.scripts]
 openpush = "openpush.cli:main"

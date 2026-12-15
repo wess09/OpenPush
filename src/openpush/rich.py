@@ -97,36 +97,6 @@ def _discord(s, title, text, images):
     return url, {"json": data}
 
 
-def _gocqhttp(s, title, text, images):
-    endpoint = _required(s, "endpoint")
-    if "://" not in endpoint:
-        endpoint = "http://" + endpoint
-    endpoint = _url(endpoint, local=True).rstrip("/")
-    if urlsplit(endpoint).query or urlsplit(endpoint).fragment:
-        raise ValueError("put the GoCQHTTP token in token, not in the endpoint")
-    targets = _optional(s, "group_id", "user_id")
-    if len(targets) != 1:
-        raise ValueError("choose exactly one of group_id or user_id")
-    target, value = next(iter(targets.items()))
-    if not re.fullmatch(r"[1-9][0-9]{0,18}", str(value)):
-        raise ValueError("invalid OneBot target ID")
-    kind = "group" if target == "group_id" else "private"
-    path = s.get("path") or "/send_msg"
-    if s.get("message_type", kind) != kind or path not in ("/send_msg", f"/send_{kind}_msg"):
-        raise ValueError("OneBot message_type and send path must match target ID")
-    segments = [{"type": "text", "data": {"text": "\n\n".join(filter(None, (title, text)))}}]
-    segments.extend({"type": "image", "data": {"file": ("base64://" + image.as_base64()
-                         if isinstance(image, InlineImage) else image)}} for image in images)
-    data = {target: int(value), "message": segments}
-    if path == "/send_msg":
-        data["message_type"] = kind
-    headers = {}
-    if s.get("token") or s.get("access_token"):
-        token = _required(s, "token" if s.get("token") else "access_token")
-        headers["Authorization"] = f"Bearer {token}"
-    return endpoint + path, {"json": data, "headers": headers}
-
-
 def _lark(s, title, text, images):
     if not all(isinstance(key, str) and re.fullmatch(r"[A-Za-z0-9_-]+", key) for key in images):
         raise ValueError("Lark requires previously uploaded image_key values, not URLs")
@@ -235,7 +205,7 @@ def _bark(s, title, text, images):
 
 
 _BUILDERS = {
-    "bark": _bark, "discord": _discord, "gocqhttp": _gocqhttp, "lark": _lark,
+    "bark": _bark, "discord": _discord, "lark": _lark,
     "feishu": _lark, "dingtalk": _dingtalk, "ntfy": _ntfy, "gotify": _gotify,
     "serverchan": _serverchan, "serverchanturbo": _serverchanturbo, "pushdeer": _pushdeer,
 }
@@ -247,8 +217,6 @@ def _accepted(provider, body):
         return False
     if provider in {"discord", "ntfy", "gotify"}:
         return bool(body.get("id")) and "code" not in body
-    if provider == "gocqhttp":
-        return body.get("status") == "ok" and str(body.get("retcode")) == "0"
     if provider == "bark":
         return str(body.get("code")) == "200"
     if provider == "dingtalk":
@@ -282,7 +250,7 @@ def send_rich(provider: str, settings: dict, *, title: str, text: str,
         images = normalize_images(images)
         for image in images:
             if isinstance(image, InlineImage):
-                if provider not in {"discord", "gocqhttp"}:
+                if provider != "discord":
                     raise ValueError(f"{provider} requires HTTPS image URLs")
             else:
                 _url(image)
@@ -306,6 +274,4 @@ def send_rich(provider: str, settings: dict, *, title: str, text: str,
     result = {"provider": provider, "ok": True}
     if provider in {"discord", "ntfy", "gotify"}:
         result["message_id"] = body["id"]
-    if provider == "gocqhttp" and isinstance(body.get("data"), dict):
-        result["message_id"] = body["data"].get("message_id")
     return result

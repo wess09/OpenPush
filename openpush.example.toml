@@ -15,3 +15,10 @@ allow_proactive = false
 [profiles.discord]
 provider = "discord"
 webhook = "env:DISCORD_WEBHOOK_URL"
+
+[profiles.onebot]
+provider = "onebotv11"
+# Use http://127.0.0.1:3000 for HTTP, or the forward WS server URL.
+endpoint = "ws://127.0.0.1:3001"
+access_token = "env:ONEBOT_ACCESS_TOKEN"
+group_id = "env:ONEBOT_GROUP_ID"

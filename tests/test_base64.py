@@ -78,7 +78,7 @@ class Base64Tests(unittest.TestCase):
     def test_onebot_uses_base64_segment_in_one_message(self):
         s = Mock()
         s.post.return_value = response({"status": "ok", "retcode": 0, "data": {"message_id": 7}})
-        OpenPush(session=s).send("gocqhttp", Message("caption", images=(BASE64,)),
+        OpenPush(session=s).send("onebotv11", Message("caption", images=(BASE64,)),
                                  endpoint="http://127.0.0.1:3000", group_id=123456)
         sent = s.post.call_args.kwargs["json"]["message"]
         self.assertEqual(sent[0]["data"]["text"], "caption")

@@ -60,21 +60,6 @@ class RichTest(unittest.TestCase):
         self.assertEqual(second, {"image": {"url": URL + "2"}})
         self.send("discord", {"webhook": HOOK}, None, status=204)
 
-    def test_onebot_group_and_private(self):
-        opts = {"endpoint": "127.0.0.1:5700/", "group_id": "123", "token": "secret"}
-        url, args = self.send("gocqhttp", opts, {"status": "ok", "retcode": 0})
-        self.assertEqual(url, "http://127.0.0.1:5700/send_msg")
-        self.assertEqual(args["headers"], {"Authorization": "Bearer secret"})
-        self.assertEqual(args["json"], {"message_type": "group", "group_id": 123, "message": [
-            {"type": "text", "data": {"text": "状态\n\n完成"}},
-            {"type": "image", "data": {"file": URL}},
-        ]})
-        opts = {"endpoint": "https://bot.example", "user_id": 12, "path": "/send_private_msg"}
-        url, args = self.send("gocqhttp", opts, {"status": "ok", "retcode": 0})
-        self.assertEqual(url, "https://bot.example/send_private_msg")
-        self.assertEqual(args["json"]["user_id"], 12)
-        self.assertNotIn("message_type", args["json"])
-
     @patch("openpush.rich.time.time", return_value=1700000000)
     def test_lark_sign_and_post(self, _):
         opts = {"webhook": HOOK, "keyword": "关键词", "sign": "secret"}
@@ -145,7 +130,6 @@ class RichTest(unittest.TestCase):
             ("qmsg", {}, (URL,)), ("discord", {"webhook": HOOK}, (URL,) * 11),
             ("lark", {"webhook": HOOK}, (URL,)), ("bark", {"key": "a"}, (URL, URL)),
             ("bark", {"key": "a", "cipherkey": "secret"}, (URL,)),
-            ("gocqhttp", {"endpoint": "localhost:123", "group_id": 2, "user_id": 1}, (URL,)),
             ("ntfy", {"url": "http://example.org", "topic": "topic"}, (URL,)),
             ("dingtalk", {"token": "t"}, ("http://example.org/image",)),
             ("dingtalk", {"token": "t"}, ("https://x:y@example.org/image",)),
@@ -162,7 +146,6 @@ class RichTest(unittest.TestCase):
             "lark": ({"webhook": HOOK}, {"code": 19001, "StatusCode": 0}),
             "feishu": ({"webhook": HOOK}, {"StatusCode": 1}),
             "bark": ({"key": "key"}, {"code": 400}),
-            "gocqhttp": ({"endpoint": "localhost:3000", "user_id": 3}, {"status": "failed", "retcode": 100}),
             "discord": ({"webhook": HOOK}, {"code": 50001}),
             "dingtalk": ({"token": "key"}, {"errcode": 123}),
             "ntfy": ({"url": HOOK, "topic": "x"}, {"error": "bad"}),

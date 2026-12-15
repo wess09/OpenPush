@@ -79,7 +79,7 @@ OpenPush covers the 18 providers in OnePush 1.11.0 and adds QQ Bot. Existing One
 
 | Content | Destinations |
 | --- | --- |
-| Text and images | QQ Bot, Telegram, Discord, OneBot / go-cqhttp, Feishu / Lark, DingTalk, Bark, ntfy, Gotify, PushDeer, ServerChan, ServerChan Turbo, SMTP |
+| Text and images | QQ Bot, Telegram, Discord, OneBotV11, Feishu / Lark, DingTalk, Bark, ntfy, Gotify, PushDeer, ServerChan, ServerChan Turbo, SMTP |
 | Text and images, with restrictions | PushPlus (WeChat); WPUSH (WeChat or email); WeCom group bot (one image in a card with a link); WeCom app (article with a cover media ID) |
 | Text only through the unified API | Qmsg, Custom webhook |
 
