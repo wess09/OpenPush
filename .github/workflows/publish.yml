@@ -1,37 +1,277 @@
-name: Publish to PyPI
+name: Build and publish OpenPush SDKs
+
 on:
   workflow_dispatch:
+    inputs:
+      version:
+        description: "One stable version for all four SDKs (MAJOR.MINOR.PATCH)"
+        type: string
+        required: true
+        default: '0.1.0'
+      publish:
+        description: "Publish the tested packages and tag Go (off = artifacts only)"
+        type: boolean
+        default: false
+      confirm:
+        description: "For production, enter release followed by the exact version (e.g. release 0.1.0)"
+        type: string
+        required: false
+
 permissions:
   contents: read
+
+concurrency:
+  group: openpush-sdk-release
+  cancel-in-progress: false
+
+env:
+  RELEASE_VERSION: ${{ inputs.version }}
+  NPM_NAME: ${{ vars.OPENPUSH_NPM_PACKAGE || '@wess09/openpush' }}
+
 jobs:
-  build-and-test:
+  build:
     runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        sdk: [python, npm, go, jvm]
     steps:
-      - uses: actions/checkout@v5
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-      - uses: actions/setup-python@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - if: matrix.sdk == 'python'
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.12'
-      - run: uv sync --locked
-      - run: uv run --locked python -m unittest discover -s tests -v
-      - run: uv build
-      - run: uv run --locked twine check --strict dist/*
-      - uses: actions/upload-artifact@v4
+      - if: matrix.sdk == 'python'
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          name: distributions
-          path: dist/
+          enable-cache: false
+      - if: matrix.sdk == 'npm'
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false
+      - if: matrix.sdk == 'go'
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - if: matrix.sdk == 'jvm'
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - if: matrix.sdk == 'jvm'
+        uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5
+        with:
+          gradle-version: '8.12.1'
+          cache-disabled: true
+      - if: matrix.sdk == 'jvm'
+        name: Android SDK packages
+        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Test sources, build packages, and install them
+        shell: bash
+        env:
+          SDK: ${{ matrix.sdk }}
+          MODE: ${{ inputs.publish && 'publish' || 'dry-run' }}
+        run: bash scripts/build-release.sh "$SDK" "$RUNNER_TEMP/release" "$GITHUB_SHA" "$RELEASE_VERSION" "$NPM_NAME" "$MODE"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: sdk-${{ matrix.sdk }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/release/dist/
           if-no-files-found: error
-  publish:
-    needs: build-and-test
+          retention-days: 14
+
+  gate:
+    if: inputs.publish
+    needs: build
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      npm-auth: ${{ steps.check.outputs.npm-auth }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check authorized target and current registry versions
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLIC_REPO: ${{ !github.event.repository.private }}
+          RELEASE_READY: ${{ vars.OPENPUSH_RELEASE_READY }}
+          RELEASE_CONFIRM: ${{ inputs.confirm }}
+          NPM_APPROVED_NAME: ${{ vars.OPENPUSH_NPM_PACKAGE }}
+          NPM_PUBLISH_AUTH: ${{ vars.OPENPUSH_NPM_AUTH }}
+          CENTRAL_READY: ${{ vars.OPENPUSH_MAVEN_READY }}
+        shell: bash
+        run: |
+          [[ "$GITHUB_REPOSITORY" == 'wess09/OpenPush' && "$GITHUB_REF" == 'refs/heads/main' ]]
+          [[ "$CENTRAL_READY" == 'true' ]] || { echo 'Maven Central is not configured.'; exit 1; }
+          python scripts/release.py gate --version "$RELEASE_VERSION" --main-sha "$GITHUB_SHA" --npm-package "$NPM_NAME"
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = 'false'
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+          # git ls-remote --exit-code returns 2 if the tag does not exist, or another failure if unknown.
+          status=0
+          git ls-remote --exit-code --refs "https://github.com/$GITHUB_REPOSITORY.git" "refs/tags/go/v$RELEASE_VERSION" >/dev/null || status=$?
+          [[ "$status" == '2' ]] || { echo 'Go release tag exists or cannot be checked.'; exit 1; }
+          printf 'npm-auth=%s\n' "$NPM_PUBLISH_AUTH" >> "$GITHUB_OUTPUT"
+
+  check-npm-auth:
+    if: github.repository == 'wess09/OpenPush' && github.ref == 'refs/heads/main' && !github.event.repository.private && inputs.publish
+    needs: gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: npm
+    steps:
+      - if: needs.gate.outputs.npm-auth == 'bootstrap'
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false
+      - if: needs.gate.outputs.npm-auth == 'bootstrap'
+        name: Verify the first-release npm credential before staging anything
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_FIRST_RELEASE_TOKEN }}
+        shell: bash
+        run: |
+          test "$NPM_NAME" = '@wess09/openpush'
+          test -n "$NODE_AUTH_TOKEN" || { echo 'First-release npm authentication unavailable.'; exit 1; }
+          [[ "$(npm whoami --registry https://registry.npmjs.org)" == 'wess09' ]] || {
+            echo 'First-release credential did not verify as the expected npm account.'; exit 1;
+          }
+      - if: needs.gate.outputs.npm-auth == 'oidc'
+        run: echo 'OIDC trust is only verified by the registry at publish time (npm whoami is not an OIDC test).'
+
+  stage-central:
+    if: github.repository == 'wess09/OpenPush' && github.ref == 'refs/heads/main' && !github.event.repository.private && inputs.publish
+    needs: check-npm-auth
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    environment: maven-stage
+    outputs:
+      deployment: ${{ steps.stage.outputs.deployment }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: sdk-jvm-${{ github.run_attempt }}
+          path: tested
+      - name: Verify release inputs and Maven coordinates
+        run: python scripts/release.py verify --kind jvm --directory tested --main-sha "$GITHUB_SHA" --version "$RELEASE_VERSION" --npm-package "$NPM_NAME"
+      - name: Package and stage the verified Maven build
+        id: stage
+        env:
+          MAVEN_GPG_KEY: ${{ secrets.MAVEN_GPG_KEY }}
+          MAVEN_GPG_PASSPHRASE: ${{ secrets.MAVEN_GPG_PASSPHRASE }}
+          MAVEN_GPG_KEY_FINGERPRINT: ${{ vars.MAVEN_GPG_KEY_FINGERPRINT }}
+          CENTRAL_USERNAME: ${{ secrets.CENTRAL_USERNAME }}
+          CENTRAL_TOKEN: ${{ secrets.CENTRAL_TOKEN }}
+        run: bash scripts/release-central.sh stage "$RELEASE_VERSION" "$GITHUB_SHA" "$NPM_NAME" tested
+
+  publish-npm:
+    if: github.repository == 'wess09/OpenPush' && github.ref == 'refs/heads/main' && !github.event.repository.private && inputs.publish
+    needs: [gate, stage-central]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: sdk-npm-${{ github.run_attempt }}
+          path: tested
+      - name: Verify exact npm artifact
+        run: python scripts/release.py verify --kind npm --directory tested --main-sha "$GITHUB_SHA" --version "$RELEASE_VERSION" --npm-package "$NPM_NAME" --publish
+      - if: needs.gate.outputs.npm-auth == 'oidc'
+        name: Publish via npm trusted publishing
+        run: npm publish tested/*.tgz --ignore-scripts --access public --provenance
+      - if: needs.gate.outputs.npm-auth == 'bootstrap'
+        name: Publish the real first release with the owner-approved granular credential
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_FIRST_RELEASE_TOKEN }}
+        run: |
+          test -n "$NODE_AUTH_TOKEN" || { echo 'First-release npm authentication unavailable.'; exit 1; }
+          npm publish tested/*.tgz --ignore-scripts --access public --provenance
+
+  publish-pypi:
+    if: github.repository == 'wess09/OpenPush' && github.ref == 'refs/heads/main' && !github.event.repository.private && inputs.publish
+    needs: [gate, stage-central, publish-npm]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     environment:
       name: pypi
       url: https://pypi.org/project/openpush/
     permissions:
+      contents: read
       id-token: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          name: distributions
-          path: dist/
-      - uses: pypa/gh-action-pypi-publish@release/v1
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: sdk-python-${{ github.run_attempt }}
+          path: tested
+      - name: Verify exact Python artifacts
+        run: |
+          python scripts/release.py verify --kind python --directory tested --main-sha "$GITHUB_SHA" --version "$RELEASE_VERSION" --npm-package "$NPM_NAME"
+          mkdir dist
+          cp tested/*.whl tested/*.tar.gz dist/
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
+
+  publish-central:
+    if: github.repository == 'wess09/OpenPush' && github.ref == 'refs/heads/main' && !github.event.repository.private && inputs.publish
+    needs: [stage-central, publish-pypi]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: maven-stage
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Publish the validated Central deployment
+        env:
+          CENTRAL_USERNAME: ${{ secrets.CENTRAL_USERNAME }}
+          CENTRAL_TOKEN: ${{ secrets.CENTRAL_TOKEN }}
+          DEPLOYMENT_ID: ${{ needs.stage-central.outputs.deployment }}
+        run: bash scripts/release-central.sh publish "$DEPLOYMENT_ID"
+
+  tag-go:
+    if: github.repository == 'wess09/OpenPush' && github.ref == 'refs/heads/main' && !github.event.repository.private && inputs.publish
+    needs: publish-central
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: go-release
+    permissions:
+      contents: write
+    steps:
+      - name: Tag the exact tested commit (never replace an existing tag)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = 'false'
+          [[ "$RELEASE_VERSION" =~ ^(0|[1-9][0-9]{0,7})(\.(0|[1-9][0-9]{0,7})){2}$ ]]
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+            -f "ref=refs/tags/go/v$RELEASE_VERSION" -f "sha=$GITHUB_SHA" >/dev/null
+          echo "Go tag created: go/v$RELEASE_VERSION"
