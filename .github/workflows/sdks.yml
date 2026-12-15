@@ -1,0 +1,67 @@
+name: SDK tests
+on:
+  push:
+    paths: ['go/**', 'js/**', 'java/**', 'tests/fixtures/**', '.github/workflows/sdks.yml']
+  pull_request:
+    paths: ['go/**', 'js/**', 'java/**', 'tests/fixtures/**', '.github/workflows/sdks.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022, macos-15]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+        working-directory: js
+      - run: npm test --offline
+        working-directory: js
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: '1.25.x'
+          cache: false
+      - name: Test the pure Go client
+        working-directory: go
+        shell: bash
+        env:
+          CGO_ENABLED: '0'
+        run: |
+          go mod download
+          go mod verify
+          go test -mod=readonly -count=1 ./...
+          go vet ./...
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: mvn -B -ntp -f java/pom.xml install
+      - run: mvn -B -ntp -f java/tests/pom.xml verify
+
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5
+        with:
+          gradle-version: '8.12.1'
+          cache-disabled: true
+      - run: gradle --no-daemon -p java/android assembleRelease

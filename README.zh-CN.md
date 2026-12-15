@@ -2,9 +2,9 @@
 
 [English](README.md) · **简体中文**
 
-**一套接口，把通知发到你选的渠道。**
+用 OpenPush 向 QQ、Telegram、飞书、邮箱等 19 个渠道发通知。支持图文的渠道还可以附上截图。
 
-OpenPush 是一个多渠道通知库。用统一的 Python API 或命令行，向 QQ、Telegram、飞书、邮箱等渠道发送文字和图片。各渠道的格式和限制由适配器处理，不支持的内容会明确报错。
+可直接使用 [Python 或命令行](#快速上手)、[Node.js / TypeScript](js/README.zh-CN.md)、[Go](go/README.zh-CN.md)、[Kotlin / Java / Android](java/README.zh-CN.md)，无需部署中转服务。
 
 [快速上手](#快速上手) · [渠道一览](#渠道一览) · [开发与发布](#开发与发布)
 
@@ -18,7 +18,7 @@ Kitestring 联动演示：Coding Agent 提交页面验收后，OpenPush 把截�
 
 ## 快速上手
 
-在仓库目录安装：
+以下示例使用 Python 3.11 或更高版本。在仓库目录安装：
 
 ~~~bash
 uv sync --locked
@@ -60,7 +60,7 @@ print(result.state)  # accepted 表示平台已接受，不代表收件端已显
 
 ### QQ 官方机器人
 
-在配置里填应用 ID 和 Secret，再把 QQ 平台提供的 OpenID 填到 `target`。发给个人用 `target_type = "user"`，发到群里用 `"group"`。带图的消息会用 QQ 原生 Markdown 发送。
+在配置里填应用 ID 和 Secret，再把 QQ 平台提供的 OpenID 填到 `target`。发给个人用 `target_type = "user"`，发到群里用 `"group"`。HTTPS 图片支持 QQ 原生 Markdown，单张 Base64 图片使用媒体上传接口。
 
 回复已有消息时，填 `message_id` 或 `event_id`。要主动发通知，先确认机器人有这个权限、对方也允许接收，再设 `allow_proactive = true`。
 
@@ -89,7 +89,7 @@ TelegramBot(os.environ["TELEGRAM_BOT_TOKEN"]).send_rich(
 
 ## 渠道一览
 
-OpenPush 兼容 OnePush 1.11.0 的 18 个渠道，另加 QQ 官机。可以复用已有的 provider 参数。
+OpenPush 兼容 OnePush 1.11.0 的 18 个渠道，另加 QQ 官机。Python 版可以复用已有的 provider 参数。其他语言的配置和图片限制见各自的使用示例。
 
 | 能力 | 渠道 |
 | --- | --- |
@@ -112,8 +112,8 @@ uv build
 uv run --locked twine check --strict dist/*
 ~~~
 
-自动测试用模拟响应，不会给真实账号发消息。应用权限、限频和各客户端的实际渲染，请用自己的测试账号确认。
+各语言的测试使用模拟接口和本机回环，核对请求格式、图片顺序和服务端回执。真实账号的权限、限频和客户端显示效果不在测试范围内。
 
 ## 许可证和致谢
 
-[MIT](LICENSE)。项目参考了 [OnePush](https://github.com/y1ndan/onepush)，兼容渠道也复用了它的发送实现。
+[MIT](LICENSE)。项目参考了 [OnePush](https://github.com/y1ndan/onepush)，Python 版也复用了它的部分发送实现。

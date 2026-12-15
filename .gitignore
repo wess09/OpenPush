@@ -7,3 +7,11 @@ dist/
 .venv/
 .env
 openpush.toml
+
+node_modules/
+*.tgz
+java/target/
+java/tests/target/
+.gradle/
+.kotlin/
+local.properties

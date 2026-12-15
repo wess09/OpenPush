@@ -1,0 +1,33 @@
+plugins {
+    id 'com.android.library' version '8.8.2'
+    id 'org.jetbrains.kotlin.android' version '2.1.21'
+}
+
+android {
+    namespace 'dev.openpush'
+    compileSdk 35
+    buildToolsVersion '35.0.0'
+
+    defaultConfig {
+        minSdk 26
+    }
+    sourceSets.main {
+        kotlin.srcDirs = ['../src/main/kotlin']
+        manifest.srcFile 'AndroidManifest.xml'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_1_8
+    }
+}
+
+dependencies {
+    implementation "com.squareup.okhttp3:okhttp:4.12.0"
+    implementation 'org.jetbrains.kotlin:kotlin-stdlib:2.1.21'
+}

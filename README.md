@@ -2,7 +2,9 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-Send notifications from Python or the command line. OpenPush uses the same interface for QQ, Telegram, chat services, and email, with images where the destination supports them.
+Send notifications through 19 channels, including QQ, Telegram, Discord and email. Add images where the destination supports them.
+
+Use [Python or the CLI](#quick-start), [Node.js / TypeScript](js/README.md), [Go](go/README.md) or [Kotlin / Java / Android](java/README.md). Each SDK connects directly to the provider.
 
 [Quick start](#quick-start) · [Channels](#channels) · [Development](#development-and-publishing)
 
@@ -16,7 +18,7 @@ Kitestring integration concept: a coding agent submits a page for review and Ope
 
 ## Quick start
 
-From the repository directory:
+For the Python SDK and CLI, run these commands from the repository directory:
 
 ~~~bash
 uv sync --locked
@@ -54,7 +56,7 @@ print(result.state)  # accepted means the service took the request
 
 ## QQ Bot
 
-Set the QQ application's ID and secret. Use the user or group OpenID provided by QQ for `target`, and set `target_type` to `"user"` or `"group"`. Messages with images are sent as native QQ Markdown.
+Set the QQ application's ID and secret. Use the user or group OpenID provided by QQ for `target`, and set `target_type` to `"user"` or `"group"`. HTTPS images use QQ Markdown. A single Base64 image goes through the media upload API.
 
 To reply to an existing event, pass its `message_id` or `event_id`. Set `allow_proactive = true` only after confirming your bot is allowed to send proactively and the recipient accepts those messages.
 
@@ -83,7 +85,7 @@ TelegramBot(os.environ["TELEGRAM_BOT_TOKEN"]).send_rich(
 
 ## Channels
 
-OpenPush covers the 18 providers in OnePush 1.11.0 and adds QQ Bot. Existing OnePush provider parameters can be reused.
+OpenPush covers the 18 providers in OnePush 1.11.0 and adds QQ Bot. The Python SDK accepts existing OnePush parameters. See the other SDKs for their configuration and image limits.
 
 | Content | Destinations |
 | --- | --- |
@@ -106,8 +108,8 @@ uv build
 uv run --locked twine check --strict dist/*
 ~~~
 
-Tests mock API responses and don't send live messages. Use a test account to check credentials, permissions, and how a message looks on the destination device.
+Tests use mock responses and loopback services to check request formats, image order and delivery receipts. They don't verify account permissions, rate limits or client rendering.
 
 ## License and credits
 
-[MIT](LICENSE). Inspired by [OnePush](https://github.com/y1ndan/onepush), which OpenPush uses for compatible providers.
+[MIT](LICENSE). Inspired by [OnePush](https://github.com/y1ndan/onepush), which the Python SDK uses for some channels.

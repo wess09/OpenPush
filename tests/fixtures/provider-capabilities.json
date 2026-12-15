@@ -1,0 +1,21 @@
+[
+  {"provider":"bark","capability":"text_and_images","aliases":[],"images":["https"],"requiredAllOf":[["device_key","key"]],"richRequires":[]},
+  {"provider":"custom","capability":"text","aliases":[],"images":[],"requiredAllOf":[["url"]],"richRequires":[]},
+  {"provider":"dingtalk","capability":"text_and_images","aliases":[],"images":["https"],"requiredAllOf":[["token"]],"richRequires":[]},
+  {"provider":"discord","capability":"text_and_images","aliases":[],"images":["base64","https"],"requiredAllOf":[["webhook"]],"richRequires":[]},
+  {"provider":"gotify","capability":"text_and_images","aliases":[],"images":["https"],"requiredAllOf":[["url"],["token"]],"richRequires":[]},
+  {"provider":"lark","capability":"text_and_images","aliases":["feishu"],"images":["feishu-key"],"requiredAllOf":[["webhook"]],"richRequires":[]},
+  {"provider":"ntfy","capability":"text_and_images","aliases":[],"images":["https"],"requiredAllOf":[["url"],["topic"]],"richRequires":[]},
+  {"provider":"onebotv11","capability":"text_and_images","aliases":["gocqhttp","onebot-v11","onebot_v11"],"images":["base64","https"],"requiredAllOf":[["endpoint"],["user_id","group_id"]],"richRequires":[]},
+  {"provider":"pushdeer","capability":"text_and_images","aliases":[],"images":["https"],"requiredAllOf":[["pushkey"]],"richRequires":[]},
+  {"provider":"pushplus","capability":"conditional_rich","aliases":[],"images":["https"],"requiredAllOf":[["token"]],"richRequires":[]},
+  {"provider":"qmsg","capability":"text","aliases":[],"images":[],"requiredAllOf":[["key"]],"richRequires":[]},
+  {"provider":"qqbot","capability":"text_and_images","aliases":["qq","qq_official"],"images":["base64","https"],"requiredAllOf":[["app_id"],["app_secret"],["target"]],"richRequires":[]},
+  {"provider":"serverchan","capability":"text_and_images","aliases":[],"images":["https"],"requiredAllOf":[["sckey"]],"richRequires":[]},
+  {"provider":"serverchanturbo","capability":"text_and_images","aliases":[],"images":["https"],"requiredAllOf":[["sctkey"]],"richRequires":[]},
+  {"provider":"smtp","capability":"text_and_images","aliases":[],"images":["base64","https"],"requiredAllOf":[["host"],["user"],["password"]],"richRequires":[]},
+  {"provider":"telegram","capability":"text_and_images","aliases":[],"images":["base64","https"],"requiredAllOf":[["token"],["chat_id","userid"]],"richRequires":[]},
+  {"provider":"wechatworkapp","capability":"conditional_rich","aliases":[],"images":["https"],"requiredAllOf":[["corpid"],["corpsecret"],["agentid"]],"richRequires":["touser","media_id"]},
+  {"provider":"wechatworkbot","capability":"conditional_rich","aliases":[],"images":["https"],"requiredAllOf":[["key"]],"richRequires":["link"]},
+  {"provider":"wpush","capability":"conditional_rich","aliases":[],"images":["https"],"requiredAllOf":[["apikey"]],"richRequires":[]}
+]
